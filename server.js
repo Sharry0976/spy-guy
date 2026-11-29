@@ -1,17 +1,34 @@
 /**
- * Standalone Node.js + WebSocket server for Who's the Spy.
+ * Complete full-stack Node.js + WebSocket server for Spy Guy.
  *
- * Endpoints:
- * - GET /        -> JSON status & WebSocket connection info
- * - GET /health  -> Health check for Render / Railway / Fly.io
- * - WS  /        -> Game room WebSocket protocol
+ * Serves:
+ * - Static frontend (index.html, styles/, src/)
+ * - Health check endpoint (GET /health)
+ * - WebSocket multiplayer rooms, chat, and WebRTC voice signaling
  */
 
 import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createRoomManager } from './roomManager.js';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname);
+
 const PORT = Number(process.env.PORT || 3000);
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
 
 const roomManager = createRoomManager();
 /** @type {Map<string, Map<string, WebSocket>>} roomCode -> (playerId -> ws) */
@@ -60,15 +77,55 @@ function broadcastRoomChat(roomCode, message) {
   }
 }
 
-const server = http.createServer((req, res) => {
+function broadcastVoiceRoster(roomCode) {
+  const roomSockets = socketsByRoom.get(roomCode);
+  if (!roomSockets) return;
+  const peers = roomManager.getVoiceRoster(roomCode);
+  for (const sock of roomSockets.values()) {
+    sendJson(sock, { type: 'VOICE_ROSTER', peers });
+  }
+}
+
+async function serveStaticFile(reqPath, res) {
+  const cleanUrlPath = reqPath.split('?')[0];
+  const relPath = cleanUrlPath === '/' ? 'index.html' : cleanUrlPath.replace(/^\/+/, '');
+  const resolved = path.resolve(ROOT_DIR, relPath);
+
+  if (resolved !== ROOT_DIR && !resolved.startsWith(ROOT_DIR + path.sep)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+
+  try {
+    const stat = await fs.stat(resolved);
+    if (!stat.isFile()) {
+      res.writeHead(404);
+      res.end('Not Found');
+      return;
+    }
+    const ext = path.extname(resolved).toLowerCase();
+    const content = await fs.readFile(resolved);
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+    });
+    res.end(content);
+  } catch {
+    res.writeHead(404);
+    res.end('Not Found');
+  }
+}
+
+const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
 
-  if (req.url === '/health' || req.url === '/') {
+  if (req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(
       JSON.stringify({
         ok: true,
-        service: 'spy-guy-server',
+        service: 'spy-guy',
         rooms: roomManager.getRoomCount(),
         connections: wss.clients.size,
       })
@@ -76,8 +133,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(JSON.stringify({ ok: false, error: 'Not Found' }));
+  await serveStaticFile(req.url || '/', res);
 });
 
 const wss = new WebSocketServer({ server });
@@ -118,6 +174,10 @@ wss.on('connection', (ws) => {
         playerId: res.playerId,
       });
       broadcastRoomViews(res.roomCode);
+      sendJson(ws, {
+        type: 'VOICE_ROSTER',
+        peers: roomManager.getVoiceRoster(res.roomCode),
+      });
       return;
     }
 
@@ -140,6 +200,10 @@ wss.on('connection', (ws) => {
         playerId: res.playerId,
       });
       broadcastRoomViews(res.roomCode);
+      sendJson(ws, {
+        type: 'VOICE_ROSTER',
+        peers: roomManager.getVoiceRoster(res.roomCode),
+      });
       return;
     }
 
@@ -156,6 +220,7 @@ wss.on('connection', (ws) => {
         return;
       }
       broadcastRoomViews(roomCode);
+      broadcastVoiceRoster(roomCode);
       return;
     }
 
@@ -163,6 +228,24 @@ wss.on('connection', (ws) => {
       const msg = roomManager.buildChatMessage(roomCode, playerId, packet.text);
       if (msg) {
         broadcastRoomChat(roomCode, msg);
+      }
+      return;
+    }
+
+    if (packet.type === 'VOICE_STATUS') {
+      roomManager.setVoiceJoined(roomCode, playerId, Boolean(packet.joined));
+      broadcastVoiceRoster(roomCode);
+      return;
+    }
+
+    if (packet.type === 'VOICE_SIGNAL') {
+      const targetSock = socketsByRoom.get(roomCode)?.get(packet.targetId);
+      if (targetSock) {
+        sendJson(targetSock, {
+          type: 'VOICE_SIGNAL',
+          fromId: playerId,
+          signal: packet.signal,
+        });
       }
       return;
     }
@@ -178,6 +261,7 @@ wss.on('connection', (ws) => {
         socketsByRoom.delete(roomCode);
       } else {
         broadcastRoomViews(roomCode);
+        broadcastVoiceRoster(roomCode);
       }
     }
   });
@@ -192,12 +276,13 @@ wss.on('connection', (ws) => {
       const updated = roomManager.setPlayerConnected(roomCode, playerId, false);
       if (updated.ok) {
         broadcastRoomViews(roomCode);
+        broadcastVoiceRoster(roomCode);
       }
     }
   });
 });
 
-// 25s ping-pong heartbeat to keep mobile & cloud proxy WebSockets alive
+// 25s ping-pong heartbeat keeps mobile & proxy WebSockets alive
 const heartbeatInterval = setInterval(() => {
   for (const ws of wss.clients) {
     if (ws.isAlive === false) {
@@ -226,5 +311,5 @@ wss.on('close', () => {
 });
 
 server.listen(PORT, () => {
-  console.log(`spy-guy WebSocket server listening on port ${PORT}`);
+  console.log(`Spy Guy full-stack server listening on port ${PORT}`);
 });

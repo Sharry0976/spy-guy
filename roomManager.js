@@ -1,10 +1,6 @@
 /**
- * [Step 9 — Phase 2 Node.js + WebSocket Server: Room Manager]
- * Pure ES module managing multiple concurrent rooms using the exact same
- * src/engine/ modules created in Step 1.
- *
- * Zero Node-only imports here so roomManager.js can also be unit-tested
- * directly in the browser test suite (tests/ws.test.html).
+ * Multi-room coordinator for Spy Guy Node.js + WebSocket server.
+ * Imports the unchanged pure Game Engine from ./src/engine/.
  */
 
 import { createInitialState, applyAction } from './src/engine/gameEngine.js';
@@ -24,7 +20,7 @@ function generateUniqueRoomCode(existingCodes) {
 }
 
 export function createRoomManager() {
-  /** @type {Map<string, { state: object, createdAt: number, lastActivityAt: number }>} */
+  /** @type {Map<string, { state: object, voiceJoinedIds: Set<string>, createdAt: number, lastActivityAt: number }>} */
   const rooms = new Map();
   let msgSeq = 1;
 
@@ -59,7 +55,12 @@ export function createRoomManager() {
       });
 
       const now = Date.now();
-      rooms.set(roomCode, { state, createdAt: now, lastActivityAt: now });
+      rooms.set(roomCode, {
+        state,
+        voiceJoinedIds: new Set(),
+        createdAt: now,
+        lastActivityAt: now,
+      });
 
       return {
         ok: true,
@@ -125,6 +126,11 @@ export function createRoomManager() {
       }
 
       room.state = res.nextState;
+      // Sync voice roster if a player was removed by Host
+      const activeIds = new Set(room.state.players.map((p) => p.id));
+      for (const vid of room.voiceJoinedIds) {
+        if (!activeIds.has(vid)) room.voiceJoinedIds.delete(vid);
+      }
       touch(room);
       return { ok: true, state: room.state };
     },
@@ -133,6 +139,10 @@ export function createRoomManager() {
       const cleanCode = String(roomCode ?? '').trim().toUpperCase();
       const room = rooms.get(cleanCode);
       if (!room) return { ok: false };
+
+      if (!connected) {
+        room.voiceJoinedIds.delete(playerId);
+      }
 
       const host = room.state.players.find((p) => p.isHost);
       const actorId = host ? host.id : playerId;
@@ -147,15 +157,41 @@ export function createRoomManager() {
       return { ok: true, state: room.state };
     },
 
-    /**
-     * Handles an explicit Leave action: removes non-host players, or promotes
-     * the next connected player to Host if the Host leaves while others remain.
-     */
+    setVoiceJoined(roomCode, playerId, joined) {
+      const cleanCode = String(roomCode ?? '').trim().toUpperCase();
+      const room = rooms.get(cleanCode);
+      if (!room) return [];
+
+      if (joined) {
+        room.voiceJoinedIds.add(playerId);
+      } else {
+        room.voiceJoinedIds.delete(playerId);
+      }
+      touch(room);
+      return this.getVoiceRoster(cleanCode);
+    },
+
+    getVoiceRoster(roomCode) {
+      const cleanCode = String(roomCode ?? '').trim().toUpperCase();
+      const room = rooms.get(cleanCode);
+      if (!room) return [];
+
+      const roster = [];
+      for (const pid of room.voiceJoinedIds) {
+        const player = room.state.players.find((p) => p.id === pid);
+        if (player) {
+          roster.push({ playerId: pid, peerId: pid, name: player.name });
+        }
+      }
+      return roster;
+    },
+
     leaveRoom(roomCode, playerId) {
       const cleanCode = String(roomCode ?? '').trim().toUpperCase();
       const room = rooms.get(cleanCode);
       if (!room) return { ok: false, deleted: true };
 
+      room.voiceJoinedIds.delete(playerId);
       const leaving = room.state.players.find((p) => p.id === playerId);
       if (!leaving) return { ok: false, deleted: false };
 
@@ -172,7 +208,6 @@ export function createRoomManager() {
         return { ok: true, deleted: false };
       }
 
-      // Host explicitly left: promote another player if any remain, else close room
       const remaining = room.state.players.filter((p) => p.id !== playerId);
       if (remaining.length === 0) {
         rooms.delete(cleanCode);

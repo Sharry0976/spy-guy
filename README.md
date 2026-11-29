@@ -1,17 +1,22 @@
-# spy-guy — Who's the Spy WebSocket Server
+# Spy Guy — Full-Stack Multiplayer Party Game
 
-Dedicated Node.js + WebSocket (`ws`) backend for the [Who's the Spy](https://sharry0976.github.io/whos-the-spy/) multiplayer game.
+A complete full-stack Node.js + WebSocket social deduction game (for 3–12 players) serving both the frontend UI and real-time room server from a single deployment.
+
+## Features
+- **Zero-Config WebSocket Rooms:** Works reliably across mobile 4G/5G and desktop networks with automatic reconnect and Host promotion if a Host leaves.
+- **Built-in & Custom Word Pairs:** 60 curated pairs across 6 categories + secret player custom pairs in the lobby.
+- **Full Deduction Loop:** Press-and-Hold secret reveal card, Clue turns (with exact-word anti-leak guard + Speech-to-Text spoken clue capture), Live Webchat, optional WebRTC Voice (signaled via WebSocket, with Mute, Push-to-Talk, and speaking meters), Secret Ballots, Tie Revotes, and Mr. White Final Guess.
 
 ## Run Locally (Node.js 18+)
 ```bash
 npm install
 npm start
 ```
-Server listens on `http://localhost:3000` (health check at `/health`).
+Open `http://localhost:3000` in multiple browser tabs.
 
-## Deploy Free on Render.com
-1. Create a **New Web Service** on [render.com](https://render.com) connected to `Sharry0976/spy-guy`.
-2. **Build Command:** `npm install`
-3. **Start Command:** `npm start`
-4. Select **Free** tier and deploy.
-5. Copy your service URL (e.g. `https://spy-guy.onrender.com`), open [https://sharry0976.github.io/whos-the-spy/](https://sharry0976.github.io/whos-the-spy/), expand **Network Settings**, paste `wss://spy-guy.onrender.com`, and click **Use Server**.
+## Deploy Free on Render.com (or Railway / Fly.io)
+1. Push `Sharry0976/spy-guy` to GitHub.
+2. On [render.com](https://render.com), click **New + → Web Service** and connect `Sharry0976/spy-guy`.
+3. **Build Command:** `npm install`
+4. **Start Command:** `npm start`
+5. Open your Render URL (`https://spy-guy.onrender.com`), click **Create Room**, and share the invite link with everyone!
