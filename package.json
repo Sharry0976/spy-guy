@@ -1,0 +1,16 @@
+{
+  "name": "spy-guy-server",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Dedicated Node.js WebSocket server for Who's the Spy",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
