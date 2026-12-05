@@ -30,6 +30,43 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
+const DEFAULT_STUN_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
+function getServerIceServers() {
+  const servers = [...DEFAULT_STUN_SERVERS];
+
+  if (process.env.ICE_SERVERS_JSON) {
+    try {
+      const parsed = JSON.parse(process.env.ICE_SERVERS_JSON);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.filter((entry) => entry && entry.urls);
+      }
+    } catch {
+      // ignore malformed ICE_SERVERS_JSON and fall back to env/default
+    }
+  }
+
+  const rawTurnUrls = process.env.TURN_URL || process.env.TURN_URLS || '';
+  const turnUrls = rawTurnUrls
+    .split(',')
+    .map((u) => u.trim())
+    .filter(Boolean);
+
+  if (turnUrls.length > 0) {
+    const turnEntry = {
+      urls: turnUrls.length === 1 ? turnUrls[0] : turnUrls,
+    };
+    if (process.env.TURN_USERNAME) turnEntry.username = process.env.TURN_USERNAME;
+    if (process.env.TURN_CREDENTIAL) turnEntry.credential = process.env.TURN_CREDENTIAL;
+    servers.push(turnEntry);
+  }
+
+  return servers;
+}
+
 const roomManager = createRoomManager();
 /** @type {Map<string, Map<string, WebSocket>>} roomCode -> (playerId -> ws) */
 const socketsByRoom = new Map();
@@ -119,8 +156,9 @@ async function serveStaticFile(reqPath, res) {
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
+  const reqPath = (req.url || '/').split('?')[0];
 
-  if (req.url === '/health') {
+  if (reqPath === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(
       JSON.stringify({
@@ -130,6 +168,15 @@ const server = http.createServer(async (req, res) => {
         connections: wss.clients.size,
       })
     );
+    return;
+  }
+
+  if (reqPath === '/api/ice-servers') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(JSON.stringify({ iceServers: getServerIceServers() }));
     return;
   }
 
@@ -172,6 +219,7 @@ wss.on('connection', (ws) => {
         type: 'WELCOME',
         roomCode: res.roomCode,
         playerId: res.playerId,
+        iceServers: getServerIceServers(),
       });
       broadcastRoomViews(res.roomCode);
       sendJson(ws, {
@@ -198,6 +246,7 @@ wss.on('connection', (ws) => {
         type: 'WELCOME',
         roomCode: res.roomCode,
         playerId: res.playerId,
+        iceServers: getServerIceServers(),
       });
       broadcastRoomViews(res.roomCode);
       sendJson(ws, {

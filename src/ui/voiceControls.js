@@ -5,6 +5,14 @@
 
 import { loadSavedVoiceTurnConfig } from './lobbyView.js';
 
+const DEFAULT_STUN_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
+const MAX_ICE_RETRIES = 2;
+const DISCONNECTED_RESTART_MS = 4000;
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replaceAll('&', '&amp;')
@@ -20,20 +28,33 @@ function isTypingElement(el) {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
-function getIceServers() {
-  const iceServers = [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-  ];
+function serializeDescription(desc) {
+  if (!desc) return null;
+  return typeof desc.toJSON === 'function' ? desc.toJSON() : { type: desc.type, sdp: desc.sdp };
+}
+
+function serializeCandidate(cand) {
+  if (!cand) return null;
+  return typeof cand.toJSON === 'function' ? cand.toJSON() : cand;
+}
+
+function getIceServers(adapter) {
+  const serverIce = adapter?.getIceServers?.();
+  const baseServers =
+    Array.isArray(serverIce) && serverIce.length > 0 ? [...serverIce] : [...DEFAULT_STUN_SERVERS];
+
   const customTurn = loadSavedVoiceTurnConfig();
   if (customTurn) {
-    iceServers.push({
-      urls: customTurn.urls,
-      ...(customTurn.username ? { username: customTurn.username } : {}),
-      ...(customTurn.credential ? { credential: customTurn.credential } : {}),
-    });
+    const alreadyHasUrl = baseServers.some((s) => s.urls === customTurn.urls);
+    if (!alreadyHasUrl) {
+      baseServers.push({
+        urls: customTurn.urls,
+        ...(customTurn.username ? { username: customTurn.username } : {}),
+        ...(customTurn.credential ? { credential: customTurn.credential } : {}),
+      });
+    }
   }
-  return iceServers;
+  return baseServers;
 }
 
 export function createVoiceController({ adapter, onNotify, getUserMedia, PeerConnectionClass }) {
@@ -55,12 +76,27 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
   let muted = false;
   let pttEnabled = false;
   let pttHeld = false;
+  let audioPlaybackBlocked = false;
 
   let localStream = null;
   let audioCtx = null;
   let meterTimer = null;
 
-  /** @type {Map<string, { pc: RTCPeerConnection, audioEl: HTMLAudioElement }>} */
+  /**
+   * @type {Map<string, {
+   *   pc: RTCPeerConnection,
+   *   audioEl: HTMLAudioElement,
+   *   pendingCandidates: Array<any>,
+   *   signalQueue: Promise<void>,
+   *   makingOffer: boolean,
+   *   ignoreOffer: boolean,
+   *   remoteDescriptionSet: boolean,
+   *   iceRestartTimer: any,
+   *   retryCount: number,
+   *   status: 'connecting' | 'connected' | 'reconnecting' | 'failed',
+   *   notifiedFailure: boolean,
+   * }>}
+   */
   const peersByPlayerId = new Map();
   /** @type {Map<string, { analyser: AnalyserNode, data: Uint8Array }>} */
   const analysersByPlayerId = new Map();
@@ -69,6 +105,17 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
   /** @type {Array<{ playerId: string, name: string }>} */
   let roster = [];
   const speakingIds = new Set();
+
+  function getPeerName(playerId) {
+    return roster.find((p) => p.playerId === playerId)?.name || 'Player';
+  }
+
+  function hasFailedPeers() {
+    for (const entry of peersByPlayerId.values()) {
+      if (entry.status === 'failed') return true;
+    }
+    return false;
+  }
 
   function applyTrackMuteState() {
     if (!localStream) return;
@@ -143,9 +190,51 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
     speakingIds.clear();
   }
 
+  async function tryPlayAudio(audioEl) {
+    if (!audioEl?.srcObject || typeof audioEl.play !== 'function') return true;
+    try {
+      await audioEl.play();
+      return true;
+    } catch (err) {
+      if (err?.name === 'NotAllowedError') {
+        audioPlaybackBlocked = true;
+        renderBar();
+      }
+      return false;
+    }
+  }
+
+  async function unlockBlockedAudio() {
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    let anyBlocked = false;
+    for (const entry of peersByPlayerId.values()) {
+      const ok = await tryPlayAudio(entry.audioEl);
+      if (!ok) anyBlocked = true;
+    }
+    if (audioPlaybackBlocked !== anyBlocked) {
+      audioPlaybackBlocked = anyBlocked;
+      renderBar();
+    }
+  }
+
+  function clearPeerTimers(entry) {
+    if (entry?.iceRestartTimer) {
+      clearTimeout(entry.iceRestartTimer);
+      entry.iceRestartTimer = null;
+    }
+  }
+
   function cleanupPeer(remoteId) {
     const entry = peersByPlayerId.get(remoteId);
     if (!entry) return;
+    clearPeerTimers(entry);
+    entry.pendingCandidates.length = 0;
+    entry.pc.onicecandidate = null;
+    entry.pc.ontrack = null;
+    entry.pc.onconnectionstatechange = null;
+    entry.pc.oniceconnectionstatechange = null;
     try {
       entry.pc.close();
     } catch {
@@ -158,20 +247,135 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
     speakingIds.delete(remoteId);
   }
 
-  function createPeerConnection(remoteId) {
+  async function sendOfferToPeer(remoteId, { iceRestart = false } = {}) {
+    const entry = peersByPlayerId.get(remoteId);
+    if (!entry || !joined || !localStream) return;
+    const { pc } = entry;
+    entry.makingOffer = true;
+    try {
+      if (iceRestart && typeof pc.restartIce === 'function') {
+        pc.restartIce();
+      }
+      const offer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+      if (pc.signalingState === 'closed' || peersByPlayerId.get(remoteId) !== entry) return;
+      await pc.setLocalDescription(offer);
+      adapter.sendVoiceSignal?.(remoteId, {
+        sdp: serializeDescription(pc.localDescription),
+      });
+    } catch {
+      if (!iceRestart && peersByPlayerId.get(remoteId) === entry) {
+        cleanupPeer(remoteId);
+      }
+    } finally {
+      entry.makingOffer = false;
+    }
+  }
+
+  function attemptIceRestart(remoteId) {
+    const entry = peersByPlayerId.get(remoteId);
+    if (!entry || !joined || !localStream) return;
+    clearPeerTimers(entry);
+
+    if (entry.retryCount >= MAX_ICE_RETRIES) {
+      const wasFailed = entry.status === 'failed';
+      entry.status = 'failed';
+      if (!entry.notifiedFailure) {
+        entry.notifiedFailure = true;
+        onNotify?.(
+          `Voice connection to ${getPeerName(remoteId)} failed. Strict mobile/NAT networks may require a TURN relay.`,
+          true
+        );
+      }
+      if (!wasFailed) renderBar();
+      else renderPeerBadges();
+      return;
+    }
+
+    entry.retryCount += 1;
+    entry.status = 'reconnecting';
+    renderPeerBadges();
+
+    entry.signalQueue = entry.signalQueue.then(() =>
+      sendOfferToPeer(remoteId, { iceRestart: true })
+    );
+  }
+
+  function syncPeerConnectionHealth(remoteId) {
+    const entry = peersByPlayerId.get(remoteId);
+    if (!entry) return;
+    const { pc } = entry;
+    const connState = pc.connectionState;
+    const iceState = pc.iceConnectionState;
+
+    if (connState === 'closed') {
+      cleanupPeer(remoteId);
+      renderBar();
+      return;
+    }
+
+    if (connState === 'connected' || iceState === 'connected' || iceState === 'completed') {
+      clearPeerTimers(entry);
+      const wasFailed = entry.status === 'failed';
+      entry.retryCount = 0;
+      entry.notifiedFailure = false;
+      entry.status = 'connected';
+      if (wasFailed) renderBar();
+      else renderPeerBadges();
+      return;
+    }
+
+    if (connState === 'failed' || iceState === 'failed') {
+      attemptIceRestart(remoteId);
+      return;
+    }
+
+    if (connState === 'disconnected' || iceState === 'disconnected') {
+      entry.status = 'reconnecting';
+      renderPeerBadges();
+      if (!entry.iceRestartTimer) {
+        entry.iceRestartTimer = setTimeout(() => {
+          const current = peersByPlayerId.get(remoteId);
+          if (!current) return;
+          const c = current.pc.connectionState;
+          const i = current.pc.iceConnectionState;
+          if (c === 'disconnected' || c === 'failed' || i === 'disconnected' || i === 'failed') {
+            attemptIceRestart(remoteId);
+          }
+        }, DISCONNECTED_RESTART_MS);
+      }
+    }
+  }
+
+  function createPeerEntry(remoteId) {
     if (peersByPlayerId.has(remoteId)) {
-      return peersByPlayerId.get(remoteId).pc;
+      return peersByPlayerId.get(remoteId);
     }
     if (!RTCPC) return null;
 
-    const pc = new RTCPC({ iceServers: getIceServers() });
+    const pc = new RTCPC({ iceServers: getIceServers(adapter) });
     const audioEl = document.createElement('audio');
     audioEl.autoplay = true;
     audioEl.playsInline = true;
-    audioEl.hidden = true;
+    audioEl.muted = false;
+    audioEl.volume = 1;
+    // Avoid hidden=true (display:none), which can block audio playback on mobile WebKit
+    audioEl.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;';
     document.body.appendChild(audioEl);
 
-    peersByPlayerId.set(remoteId, { pc, audioEl });
+    const entry = {
+      pc,
+      audioEl,
+      pendingCandidates: [],
+      signalQueue: Promise.resolve(),
+      makingOffer: false,
+      ignoreOffer: false,
+      remoteDescriptionSet: false,
+      iceRestartTimer: null,
+      retryCount: 0,
+      status: 'connecting',
+      notifiedFailure: false,
+    };
+    peersByPlayerId.set(remoteId, entry);
 
     if (localStream) {
       for (const track of localStream.getTracks()) {
@@ -181,26 +385,37 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
 
     pc.onicecandidate = (event) => {
       if (event.candidate) {
-        adapter.sendVoiceSignal?.(remoteId, { candidate: event.candidate });
+        adapter.sendVoiceSignal?.(remoteId, {
+          candidate: serializeCandidate(event.candidate),
+        });
       }
     };
 
     pc.ontrack = (event) => {
       const stream = event.streams?.[0] || new MediaStream([event.track]);
-      audioEl.srcObject = stream;
-      audioEl.play?.().catch(() => {});
-      const entry = createAnalyserForStream(stream);
-      if (entry) analysersByPlayerId.set(remoteId, entry);
-    };
-
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        cleanupPeer(remoteId);
-        renderPeerBadges();
+      if (audioEl.srcObject !== stream) {
+        audioEl.srcObject = stream;
+        const analyserEntry = createAnalyserForStream(stream);
+        if (analyserEntry) analysersByPlayerId.set(remoteId, analyserEntry);
       }
+      tryPlayAudio(audioEl);
     };
 
-    return pc;
+    pc.onconnectionstatechange = () => syncPeerConnectionHealth(remoteId);
+    pc.oniceconnectionstatechange = () => syncPeerConnectionHealth(remoteId);
+
+    return entry;
+  }
+
+  async function flushPendingCandidates(entry) {
+    while (entry.pendingCandidates.length > 0) {
+      const cand = entry.pendingCandidates.shift();
+      try {
+        await entry.pc.addIceCandidate(cand);
+      } catch {
+        // ignore stale/invalid candidate
+      }
+    }
   }
 
   async function syncMeshCalls() {
@@ -208,44 +423,86 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
     const myId = adapter.playerId;
     const activeIds = new Set(roster.map((r) => r.playerId).filter((id) => id && id !== myId));
 
+    let removedAny = false;
     for (const remoteId of Array.from(peersByPlayerId.keys())) {
-      if (!activeIds.has(remoteId)) cleanupPeer(remoteId);
+      if (!activeIds.has(remoteId)) {
+        cleanupPeer(remoteId);
+        removedAny = true;
+      }
     }
+    if (removedAny) renderBar();
 
     for (const remoteId of activeIds) {
       if (!peersByPlayerId.has(remoteId) && myId < remoteId) {
-        const pc = createPeerConnection(remoteId);
-        if (!pc) continue;
-        try {
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-          adapter.sendVoiceSignal?.(remoteId, { sdp: pc.localDescription });
-        } catch {
-          cleanupPeer(remoteId);
-        }
+        const entry = createPeerEntry(remoteId);
+        if (!entry) continue;
+        entry.signalQueue = entry.signalQueue.then(() => sendOfferToPeer(remoteId));
       }
     }
   }
 
-  async function handleVoiceSignal({ fromId, signal }) {
-    if (!joined || !localStream || !fromId || !signal) return;
-    const pc = createPeerConnection(fromId);
-    if (!pc) return;
+  function handleVoiceSignal({ fromId, signal }) {
+    if (!joined || !localStream || !fromId || !signal) return Promise.resolve();
+    const entry = createPeerEntry(fromId);
+    if (!entry) return Promise.resolve();
 
-    try {
-      if (signal.sdp) {
-        await pc.setRemoteDescription(signal.sdp);
-        if (signal.sdp.type === 'offer') {
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          adapter.sendVoiceSignal?.(fromId, { sdp: pc.localDescription });
+    entry.signalQueue = entry.signalQueue.then(async () => {
+      if (!joined || !localStream || peersByPlayerId.get(fromId) !== entry) return;
+      const { pc } = entry;
+      try {
+        if (signal.sdp) {
+          const isOffer = signal.sdp.type === 'offer';
+          const signalingState = pc.signalingState || 'stable';
+          const offerCollision = isOffer && (entry.makingOffer || signalingState !== 'stable');
+          const isPolite = Boolean(adapter.playerId && adapter.playerId > fromId);
+
+          entry.ignoreOffer = !isPolite && offerCollision;
+          if (entry.ignoreOffer) return;
+
+          if (offerCollision && isPolite && signalingState !== 'stable') {
+            try {
+              await pc.setLocalDescription({ type: 'rollback' });
+            } catch {
+              // ignore if rollback is unsupported by mock/browser
+            }
+          }
+
+          await pc.setRemoteDescription(signal.sdp);
+          entry.remoteDescriptionSet = true;
+          await flushPendingCandidates(entry);
+
+          if (isOffer) {
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            adapter.sendVoiceSignal?.(fromId, {
+              sdp: serializeDescription(pc.localDescription),
+            });
+          }
+        } else if (signal.candidate) {
+          if (entry.ignoreOffer) return;
+          if (!entry.remoteDescriptionSet && !pc.remoteDescription) {
+            entry.pendingCandidates.push(signal.candidate);
+            return;
+          }
+          await pc.addIceCandidate(signal.candidate);
         }
-      } else if (signal.candidate) {
-        await pc.addIceCandidate(signal.candidate);
+      } catch {
+        // ignore transient signaling race
       }
-    } catch {
-      // ignore transient signaling race
+    });
+
+    return entry.signalQueue;
+  }
+
+  function retryFailedPeers() {
+    if (!joined || !localStream || !adapter.playerId) return;
+    for (const [remoteId, entry] of Array.from(peersByPlayerId.entries())) {
+      if (entry.status === 'failed') {
+        cleanupPeer(remoteId);
+      }
     }
+    syncMeshCalls();
+    renderBar();
   }
 
   function renderPeerBadges() {
@@ -259,11 +516,29 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
 
     listEl.innerHTML = roster
       .map((p) => {
+        const isSelf = p.playerId === adapter.playerId;
         const isSpeaking = speakingIds.has(p.playerId);
+        const peerStatus = isSelf ? 'connected' : peersByPlayerId.get(p.playerId)?.status;
+        const statusClass =
+          peerStatus === 'failed'
+            ? 'is-failed'
+            : peerStatus === 'connecting' || peerStatus === 'reconnecting'
+            ? 'is-connecting'
+            : '';
+        const title =
+          peerStatus === 'failed'
+            ? 'Audio failed (NAT/firewall may require TURN relay)'
+            : peerStatus === 'reconnecting'
+            ? 'Reconnecting audio...'
+            : peerStatus === 'connecting'
+            ? 'Connecting audio...'
+            : 'Voice connected';
         return `
-          <span class="voice-peer-pill ${isSpeaking ? 'is-speaking' : ''}">
+          <span class="voice-peer-pill ${isSpeaking ? 'is-speaking' : ''} ${statusClass}" title="${escapeHtml(
+          title
+        )}">
             <span class="voice-dot"></span>
-            ${escapeHtml(p.name)}
+            ${escapeHtml(p.name)}${peerStatus === 'failed' ? ' (No Audio)' : ''}
           </span>
         `;
       })
@@ -273,6 +548,7 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
   function renderBar() {
     if (!containerEl) return;
     const effectiveMuted = pttEnabled ? !pttHeld : muted;
+    const showRetry = joined && hasFailedPeers();
 
     containerEl.innerHTML = `
       <div class="card voice-bar">
@@ -308,6 +584,18 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
                 <div class="voice-meter" title="Microphone level">
                   <div id="voice-mic-meter-fill" class="voice-meter-fill"></div>
                 </div>
+
+                ${
+                  audioPlaybackBlocked
+                    ? `<button type="button" class="btn btn-sm btn-primary" id="btn-voice-unlock-audio">Enable Audio</button>`
+                    : ''
+                }
+
+                ${
+                  showRetry
+                    ? `<button type="button" class="btn btn-sm btn-ghost" id="btn-voice-retry">Retry Audio</button>`
+                    : ''
+                }
               `
               : '<span class="muted small">Optional mic chat (or use room text chat)</span>'
           }
@@ -325,6 +613,7 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
     containerEl.querySelector('#btn-voice-mute')?.addEventListener('click', () => {
       muted = !muted;
       applyTrackMuteState();
+      unlockBlockedAudio();
       renderBar();
     });
 
@@ -332,7 +621,16 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
       pttEnabled = e.target.checked;
       pttHeld = false;
       applyTrackMuteState();
+      unlockBlockedAudio();
       renderBar();
+    });
+
+    containerEl.querySelector('#btn-voice-unlock-audio')?.addEventListener('click', () => {
+      unlockBlockedAudio();
+    });
+
+    containerEl.querySelector('#btn-voice-retry')?.addEventListener('click', () => {
+      retryFailedPeers();
     });
 
     const pttBtn = containerEl.querySelector('#btn-hold-ptt');
@@ -341,6 +639,7 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
         e.preventDefault();
         pttHeld = true;
         applyTrackMuteState();
+        unlockBlockedAudio();
         pttBtn.classList.add('is-talking');
       };
       const stopTalk = () => {
@@ -360,10 +659,17 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
   async function joinVoice() {
     if (joined) return;
     try {
-      localStream = await requestMic({ audio: true });
+      localStream = await requestMic({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
       joined = true;
       muted = false;
       pttHeld = false;
+      audioPlaybackBlocked = false;
       applyTrackMuteState();
 
       localAnalyser = createAnalyserForStream(localStream);
@@ -385,6 +691,7 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
     if (!joined && !localStream) return;
     joined = false;
     pttHeld = false;
+    audioPlaybackBlocked = false;
     stopSpeakingMeter();
 
     for (const remoteId of Array.from(peersByPlayerId.keys())) {
@@ -414,6 +721,12 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
     renderPeerBadges();
   };
 
+  const onAdapterStatus = (info) => {
+    if (info?.status === 'connected' && info.reconnected && joined) {
+      adapter.setVoiceJoined?.(true);
+    }
+  };
+
   const onKeyDown = (e) => {
     if (!joined || !pttEnabled || e.code !== 'Space' || e.repeat) return;
     if (isTypingElement(document.activeElement)) return;
@@ -434,6 +747,7 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
 
   const unsubRoster = adapter.on?.('voice-roster', onVoiceRoster);
   const unsubSignal = adapter.on?.('voice-signal', handleVoiceSignal);
+  const unsubStatus = adapter.on?.('status', onAdapterStatus);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
 
@@ -447,12 +761,20 @@ export function createVoiceController({ adapter, onNotify, getUserMedia, PeerCon
     joinVoice,
     leaveVoice,
     getState() {
-      return { joined, muted, pttEnabled, pttHeld, activeCallCount: peersByPlayerId.size };
+      return {
+        joined,
+        muted,
+        pttEnabled,
+        pttHeld,
+        audioPlaybackBlocked,
+        activeCallCount: peersByPlayerId.size,
+      };
     },
     destroy() {
       leaveVoice({ notifyAdapter: false });
       unsubRoster?.();
       unsubSignal?.();
+      unsubStatus?.();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       if (containerEl) {

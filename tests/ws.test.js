@@ -210,14 +210,16 @@ export async function runAllWsTests() {
     a1.sessionToken = 'sg-rec-tok';
 
     const statuses = [];
-    a1.on('status', (s) => statuses.push(s.status));
+    a1.on('status', (s) => statuses.push(s));
 
     await a1.createRoom('Alex');
     a1.socket.simulateUnexpectedDrop();
     await wait(1150);
 
-    assert(statuses.includes('reconnecting'), 'Should emit reconnecting');
-    assertEqual(statuses[statuses.length - 1], 'connected', 'Should reconnect');
+    assert(statuses.some((s) => s.status === 'reconnecting'), 'Should emit reconnecting');
+    const lastStatus = statuses[statuses.length - 1];
+    assertEqual(lastStatus.status, 'connected', 'Should reconnect');
+    assertEqual(lastStatus.reconnected, true, 'Should flag reconnected: true');
     a1.disconnect();
   });
 

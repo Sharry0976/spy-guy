@@ -68,6 +68,7 @@ export class WebSocketAdapter extends NetworkAdapter {
     this.playerName = null;
     this.isHost = false;
     this.voiceRoster = [];
+    this.iceServers = [];
 
     this._manualDisconnect = false;
     this._reconnectTimer = null;
@@ -80,7 +81,11 @@ export class WebSocketAdapter extends NetworkAdapter {
     }
   }
 
-  async _connectAndSend(handshakePacket, statusText, { resetAttempts = true } = {}) {
+  async _connectAndSend(
+    handshakePacket,
+    statusText,
+    { resetAttempts = true, isReconnect = false } = {}
+  ) {
     this._requireSocketSupport();
     this.disconnect({ sendLeave: false });
     this._manualDisconnect = false;
@@ -127,6 +132,9 @@ export class WebSocketAdapter extends NetworkAdapter {
         if (packet.type === 'WELCOME') {
           this.roomCode = packet.roomCode;
           this.playerId = packet.playerId;
+          if (Array.isArray(packet.iceServers)) {
+            this.iceServers = packet.iceServers;
+          }
           try {
             sessionStorage.setItem(PLAYER_ID_KEY, packet.playerId);
           } catch {
@@ -137,7 +145,10 @@ export class WebSocketAdapter extends NetworkAdapter {
             clearTimeout(timer);
             this.emit('status', {
               status: 'connected',
-              message: `Connected to room ${this.roomCode}`,
+              reconnected: isReconnect,
+              message: isReconnect
+                ? `Reconnected to room ${this.roomCode}`
+                : `Connected to room ${this.roomCode}`,
               roomCode: this.roomCode,
               isHost: this.isHost,
             });
@@ -145,6 +156,7 @@ export class WebSocketAdapter extends NetworkAdapter {
           } else {
             this.emit('status', {
               status: 'connected',
+              reconnected: true,
               message: `Reconnected to room ${this.roomCode}`,
               roomCode: this.roomCode,
               isHost: this.isHost,
@@ -252,7 +264,7 @@ export class WebSocketAdapter extends NetworkAdapter {
           sessionToken: this.sessionToken,
         },
         'Reconnecting...',
-        { resetAttempts: false }
+        { resetAttempts: false, isReconnect: true }
       ).catch(() => {
         this._scheduleReconnect();
       });
@@ -270,7 +282,8 @@ export class WebSocketAdapter extends NetworkAdapter {
         playerId: this.playerId,
         sessionToken: this.sessionToken,
       },
-      'Reconnecting...'
+      'Reconnecting...',
+      { resetAttempts: true, isReconnect: true }
     ).catch(() => {
       this._scheduleReconnect();
     });
@@ -343,6 +356,10 @@ export class WebSocketAdapter extends NetworkAdapter {
     return [...this.voiceRoster];
   }
 
+  getIceServers() {
+    return [...this.iceServers];
+  }
+
   disconnect({ sendLeave = true } = {}) {
     this._manualDisconnect = true;
     if (this._reconnectTimer) {
@@ -368,6 +385,7 @@ export class WebSocketAdapter extends NetworkAdapter {
       this.roomCode = null;
       this.isHost = false;
       this.voiceRoster = [];
+      this.iceServers = [];
     }
   }
 }

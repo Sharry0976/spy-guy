@@ -20,3 +20,8 @@ Open `http://localhost:3000` in multiple browser tabs.
 3. **Build Command:** `npm install`
 4. **Start Command:** `npm start`
 5. Open your Render URL (`https://spy-guy.onrender.com`), click **Create Room**, and share the invite link with everyone!
+
+### Optional: Reliable Remote Voice Chat Across Mobile/Strict NATs
+Built-in WebRTC voice uses STUN by default. For players on strict mobile carrier NATs or restrictive firewalls, configure a TURN relay once on the server via environment variables (automatically sent to all players on join):
+- `TURN_URL` (or comma-separated `TURN_URLS`), `TURN_USERNAME`, `TURN_CREDENTIAL`
+- Or `ICE_SERVERS_JSON` (full JSON array of `RTCIceServer` objects)

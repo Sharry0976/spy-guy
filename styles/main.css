@@ -843,6 +843,25 @@ select:focus {
   box-shadow: 0 0 8px #22c55e;
 }
 
+.voice-peer-pill.is-connecting {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.voice-peer-pill.is-connecting .voice-dot {
+  background: #f59e0b;
+}
+
+.voice-peer-pill.is-failed {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fecaca;
+}
+
+.voice-peer-pill.is-failed .voice-dot {
+  background: #ef4444;
+}
+
 /* ============================================================================
    [Step 5 — Spoken Clue Text Capture]
    Spoken clue transcript box & Clue Log badge
