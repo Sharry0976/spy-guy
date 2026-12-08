@@ -505,6 +505,43 @@ export function runAllEngineTests() {
     assertEqual(spyView.privateState.revealedRoles, null, 'Other roles remain hidden until GAME_OVER');
   });
 
+  test('WordBank & Engine: tighter built-in deck and community server-saved word pool', () => {
+    assert(BUILTIN_WORD_PAIRS.length >= 102, 'Built-in deck should include expanded tight pairs');
+    const uniqueIds = new Set(BUILTIN_WORD_PAIRS.map((p) => p.id));
+    assertEqual(uniqueIds.size, BUILTIN_WORD_PAIRS.length, 'Built-in pair IDs must be unique');
+
+    const emptyCommunity = pickWordPair('community', [], [], { rng: () => 0 });
+    assert(!emptyCommunity.ok, 'Empty community pool should fail cleanly');
+
+    const communityPairs = [
+      { id: 'community-1', category: 'Community', wordA: 'Biryani', wordB: 'Tahari' },
+    ];
+    const pickedCommunity = pickWordPair('community', [], [], {
+      rng: () => 0,
+      communityPairs,
+    });
+    assert(pickedCommunity.ok, pickedCommunity.error);
+    assertEqual(pickedCommunity.pair.id, 'community-1');
+
+    let state = createLobbyWithPlayers(['A', 'B', 'C'], { category: 'community' });
+    assertEqual(state.settings.saveCustomPairsOnEnd, false, 'saveCustomPairsOnEnd defaults false');
+    state = applyAction(state, 'p1', {
+      type: 'UPDATE_SETTINGS',
+      payload: { saveCustomPairsOnEnd: true },
+    }).nextState;
+    assertEqual(state.settings.saveCustomPairsOnEnd, true);
+
+    const started = applyAction(
+      state,
+      'p1',
+      { type: 'START_GAME' },
+      { rng: () => 0, communityPairs }
+    );
+    assert(started.ok, started.error);
+    const view = getViewForPlayer(started.nextState, 'p1', { communityWordCount: 1 });
+    assertEqual(view.publicState.communityWordCount, 1);
+  });
+
   const results = [];
   for (const t of tests) {
     try {

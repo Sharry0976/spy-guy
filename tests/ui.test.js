@@ -174,6 +174,34 @@ export function runAllUiTests() {
     });
     const guestChk = gameContainer.querySelector('#set-spy-knows-role');
     assert(guestChk && guestChk.disabled, 'Non-host checkbox should be disabled');
+
+    // Verify backend custom word options & server save button in Lobby
+    lobbyState = applyAction(lobbyState, 'p1', {
+      type: 'ADD_CUSTOM_PAIR',
+      payload: { wordA: 'Chai', wordB: 'Matcha' },
+    }).nextState;
+    let saveTriggered = false;
+    renderLobbyScreen(gameContainer, {
+      ...getViewForPlayer(lobbyState, 'p1', { communityWordCount: 3 }),
+      onDispatch: (a) => (dispatched = a),
+      onSaveCustomToServer: () => (saveTriggered = true),
+    });
+    const catSelect = gameContainer.querySelector('#set-category');
+    assert(
+      catSelect.textContent.includes('Server Saved Words Only (3)') &&
+        catSelect.textContent.includes('All + Server Saved (3 Saved)'),
+      'Category dropdown should include community word bank counts'
+    );
+    const saveEndChk = gameContainer.querySelector('#set-save-custom-end');
+    assert(saveEndChk && !saveEndChk.checked, 'saveCustomPairsOnEnd checkbox should render unchecked');
+    saveEndChk.checked = true;
+    saveEndChk.dispatchEvent(new Event('change'));
+    assert(
+      dispatched?.type === 'UPDATE_SETTINGS' && dispatched?.payload?.saveCustomPairsOnEnd === true,
+      'Toggling saveCustomPairsOnEnd should dispatch UPDATE_SETTINGS'
+    );
+    gameContainer.querySelector('#btn-save-custom-server').click();
+    assert(saveTriggered === true, 'Clicking Save Room Words to Server should invoke callback');
   });
 
   test('GameView: Spy-aware mode reveals Spy role only to Spies on hold, keeping Civilians oblivious', () => {

@@ -19,13 +19,37 @@ function generateUniqueRoomCode(existingCodes) {
   throw new Error('Unable to allocate unique room code.');
 }
 
-export function createRoomManager() {
-  /** @type {Map<string, { state: object, voiceJoinedIds: Set<string>, createdAt: number, lastActivityAt: number }>} */
+export function createRoomManager({ communityWordStore = null } = {}) {
+  /** @type {Map<string, { state: object, voiceJoinedIds: Set<string>, persistedPairIds: Set<string>, createdAt: number, lastActivityAt: number }>} */
   const rooms = new Map();
   let msgSeq = 1;
 
   function touch(room) {
     room.lastActivityAt = Date.now();
+  }
+
+  function getCommunityCount() {
+    return communityWordStore ? communityWordStore.getCount() : 0;
+  }
+
+  function persistRoomCustomPairs(room, { force = false } = {}) {
+    if (!communityWordStore || !room) {
+      return { addedCount: 0, totalCount: getCommunityCount() };
+    }
+    if (!force && !room.state.settings?.saveCustomPairsOnEnd) {
+      return { addedCount: 0, totalCount: getCommunityCount() };
+    }
+    const unsaved = (room.state.customPairs || []).filter(
+      (pair) => !room.persistedPairIds.has(pair.id)
+    );
+    if (unsaved.length === 0) {
+      return { addedCount: 0, totalCount: getCommunityCount() };
+    }
+    const result = communityWordStore.addPairs(unsaved);
+    for (const pair of unsaved) {
+      room.persistedPairIds.add(pair.id);
+    }
+    return result;
   }
 
   return {
@@ -58,6 +82,7 @@ export function createRoomManager() {
       rooms.set(roomCode, {
         state,
         voiceJoinedIds: new Set(),
+        persistedPairIds: new Set(),
         createdAt: now,
         lastActivityAt: now,
       });
@@ -66,7 +91,9 @@ export function createRoomManager() {
         ok: true,
         roomCode,
         playerId: resolvedId,
-        view: getViewForPlayer(state, resolvedId),
+        view: getViewForPlayer(state, resolvedId, {
+          communityWordCount: getCommunityCount(),
+        }),
       };
     },
 
@@ -109,7 +136,9 @@ export function createRoomManager() {
         ok: true,
         roomCode: cleanCode,
         playerId: resolvedId,
-        view: getViewForPlayer(room.state, resolvedId),
+        view: getViewForPlayer(room.state, resolvedId, {
+          communityWordCount: getCommunityCount(),
+        }),
       };
     },
 
@@ -120,7 +149,9 @@ export function createRoomManager() {
         return { ok: false, error: 'Room no longer exists.' };
       }
 
-      const res = applyAction(room.state, actorId, action);
+      const res = applyAction(room.state, actorId, action, {
+        communityPairs: communityWordStore ? communityWordStore.getPairs() : [],
+      });
       if (!res.ok) {
         return { ok: false, error: res.error };
       }
@@ -130,6 +161,9 @@ export function createRoomManager() {
       const activeIds = new Set(room.state.players.map((p) => p.id));
       for (const vid of room.voiceJoinedIds) {
         if (!activeIds.has(vid)) room.voiceJoinedIds.delete(vid);
+      }
+      if (room.state.phase === 'GAME_OVER') {
+        persistRoomCustomPairs(room, { force: false });
       }
       touch(room);
       return { ok: true, state: room.state };
@@ -153,6 +187,9 @@ export function createRoomManager() {
 
       if (!res.ok) return { ok: false };
       room.state = res.nextState;
+      if (!connected && !room.state.players.some((p) => p.connected)) {
+        persistRoomCustomPairs(room, { force: false });
+      }
       touch(room);
       return { ok: true, state: room.state };
     },
@@ -210,6 +247,7 @@ export function createRoomManager() {
 
       const remaining = room.state.players.filter((p) => p.id !== playerId);
       if (remaining.length === 0) {
+        persistRoomCustomPairs(room, { force: false });
         rooms.delete(cleanCode);
         return { ok: true, deleted: true };
       }
@@ -253,14 +291,40 @@ export function createRoomManager() {
       };
     },
 
+    saveRoomCustomPairs(roomCode, actorId) {
+      const cleanCode = String(roomCode ?? '').trim().toUpperCase();
+      const room = rooms.get(cleanCode);
+      if (!room) {
+        return { ok: false, error: 'Room no longer exists.' };
+      }
+      const actor = room.state.players.find((p) => p.id === actorId);
+      if (!actor?.isHost) {
+        return {
+          ok: false,
+          error: 'Only the host can save room custom words to the server bank.',
+        };
+      }
+      if ((room.state.customPairs || []).length === 0) {
+        return { ok: false, error: 'No custom word pairs in this room to save.' };
+      }
+      const result = persistRoomCustomPairs(room, { force: true });
+      touch(room);
+      return { ok: true, ...result };
+    },
+
+    getCommunityWordCount() {
+      return getCommunityCount();
+    },
+
     getPlayerViews(roomCode) {
       const cleanCode = String(roomCode ?? '').trim().toUpperCase();
       const room = rooms.get(cleanCode);
       if (!room) return [];
 
+      const communityWordCount = getCommunityCount();
       return room.state.players.map((p) => ({
         playerId: p.id,
-        view: getViewForPlayer(room.state, p.id),
+        view: getViewForPlayer(room.state, p.id, { communityWordCount }),
       }));
     },
 
@@ -270,6 +334,7 @@ export function createRoomManager() {
       for (const [code, room] of rooms.entries()) {
         const anyConnected = room.state.players.some((p) => p.connected);
         if (!anyConnected && now - room.lastActivityAt > maxIdleMs) {
+          persistRoomCustomPairs(room, { force: false });
           rooms.delete(code);
           removed += 1;
         }

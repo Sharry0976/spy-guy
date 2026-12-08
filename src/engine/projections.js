@@ -16,10 +16,11 @@ import { PHASES, ROLES } from './stateMachine.js';
  * @param {string} playerId
  * @returns {{ publicState: object, privateState: object }}
  */
-export function getViewForPlayer(state, playerId) {
+export function getViewForPlayer(state, playerId, options = {}) {
   const secrets = state.secretAssignments;
   const alivePlayers = state.players.filter((p) => p.isAlive && !p.isSpectator);
   const votedPlayerIds = Object.keys(state.votesByVoterId || {});
+  const communityWordCount = Number(options.communityWordCount) || 0;
 
   const publicState = {
     roomCode: state.roomCode,
@@ -36,6 +37,7 @@ export function getViewForPlayer(state, playerId) {
       isSpectator: Boolean(p.isSpectator),
     })),
     customWordCount: (state.customPairs || []).length,
+    communityWordCount,
     turnOrder: [...state.turnOrder],
     currentTurnIndex: state.currentTurnIndex,
     clues: state.clues.map((c) => ({ ...c })),

@@ -108,6 +108,17 @@ function createMockWebSocketClass(roomManager) {
         if (target) sendToSocket(target, { type: 'VOICE_SIGNAL', fromId: playerId, signal: packet.signal });
         return;
       }
+      if (packet.type === 'SAVE_CUSTOM_PAIRS') {
+        const res = roomManager.saveRoomCustomPairs(roomCode, playerId);
+        if (!res.ok) return sendToSocket(this, { type: 'ACTION_ERROR', error: res.error });
+        sendToSocket(this, {
+          type: 'CUSTOM_PAIRS_SAVED',
+          addedCount: res.addedCount,
+          totalCount: res.totalCount,
+        });
+        broadcastViews(roomCode);
+        return;
+      }
       if (packet.type === 'LEAVE_ROOM') {
         socketsByRoom.get(roomCode)?.delete(playerId);
         const left = roomManager.leaveRoom(roomCode, playerId);
@@ -221,6 +232,75 @@ export async function runAllWsTests() {
     assertEqual(lastStatus.status, 'connected', 'Should reconnect');
     assertEqual(lastStatus.reconnected, true, 'Should flag reconnected: true');
     a1.disconnect();
+  });
+
+  await runTest('RoomManager: Persists custom pairs on room end and lets later rooms reuse them', async () => {
+    const saved = [];
+    const memoryCommunityStore = {
+      getPairs: () => saved.map((p) => ({ ...p })),
+      getCount: () => saved.length,
+      addPairs: (items) => {
+        let added = 0;
+        for (const item of items) {
+          if (!saved.some((s) => s.wordA === item.wordA && s.wordB === item.wordB)) {
+            saved.push({
+              id: `community-${saved.length + 1}`,
+              category: 'Community',
+              wordA: item.wordA,
+              wordB: item.wordB,
+            });
+            added += 1;
+          }
+        }
+        return { addedCount: added, totalCount: saved.length };
+      },
+    };
+
+    const rm = createRoomManager({ communityWordStore: memoryCommunityStore });
+    const MockWS = createMockWebSocketClass(rm);
+
+    const a1 = new WebSocketAdapter({ serverUrl: 'wss://mock.spyguy', WebSocketClass: MockWS });
+    a1.playerId = 'p1';
+    a1.sessionToken = 't1';
+    await a1.createRoom('Alex');
+    a1.dispatch({ type: 'UPDATE_SETTINGS', payload: { saveCustomPairsOnEnd: true } });
+    a1.dispatch({ type: 'ADD_CUSTOM_PAIR', payload: { wordA: 'Samosa', wordB: 'Kachori' } });
+    await wait(30);
+
+    // Room 1 ends when sole player leaves -> automatically stores pair in backend store
+    a1.disconnect();
+    await wait(30);
+    assertEqual(rm.getCommunityWordCount(), 1, 'Custom pair should persist when room ends');
+
+    // Room 2 starts and picks from 'community' category without spoiling players
+    const b1 = new WebSocketAdapter({ serverUrl: 'wss://mock.spyguy', WebSocketClass: MockWS });
+    const b2 = new WebSocketAdapter({ serverUrl: 'wss://mock.spyguy', WebSocketClass: MockWS });
+    const b3 = new WebSocketAdapter({ serverUrl: 'wss://mock.spyguy', WebSocketClass: MockWS });
+    b1.playerId = 'b1'; b1.sessionToken = 'bt1';
+    b2.playerId = 'b2'; b2.sessionToken = 'bt2';
+    b3.playerId = 'b3'; b3.sessionToken = 'bt3';
+
+    let b1View = null;
+    b1.on('state', (v) => (b1View = v));
+    const { roomCode } = await b1.createRoom('Ben');
+    await b2.joinRoom(roomCode, 'Cara');
+    await b3.joinRoom(roomCode, 'Dan');
+    await wait(30);
+
+    assertEqual(b1View.publicState.communityWordCount, 1);
+    b1.dispatch({ type: 'UPDATE_SETTINGS', payload: { category: 'community' } });
+    b1.dispatch({ type: 'START_GAME' });
+    await wait(30);
+
+    assertEqual(b1View.publicState.phase, 'DEAL_WORDS');
+    assert(
+      b1View.privateState.word === 'Samosa' || b1View.privateState.word === 'Kachori',
+      'New room should deal the saved community pair'
+    );
+
+    b1.disconnect();
+    b2.disconnect();
+    b3.disconnect();
   });
 
   return results;

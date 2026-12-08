@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createRoomManager } from './roomManager.js';
+import { createCommunityWordStore } from './communityWordStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -67,7 +68,10 @@ function getServerIceServers() {
   return servers;
 }
 
-const roomManager = createRoomManager();
+const communityWordsFile =
+  process.env.CUSTOM_WORDS_FILE || path.join(ROOT_DIR, 'data', 'community-pairs.json');
+const communityWordStore = createCommunityWordStore({ filePath: communityWordsFile });
+const roomManager = createRoomManager({ communityWordStore });
 /** @type {Map<string, Map<string, WebSocket>>} roomCode -> (playerId -> ws) */
 const socketsByRoom = new Map();
 
@@ -166,6 +170,7 @@ const server = http.createServer(async (req, res) => {
         service: 'spy-guy',
         rooms: roomManager.getRoomCount(),
         connections: wss.clients.size,
+        communityWords: communityWordStore.getCount(),
       })
     );
     return;
@@ -299,6 +304,23 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (packet.type === 'SAVE_CUSTOM_PAIRS') {
+      const res = roomManager.saveRoomCustomPairs(roomCode, playerId);
+      if (!res.ok) {
+        sendJson(ws, { type: 'ACTION_ERROR', error: res.error });
+        return;
+      }
+      sendJson(ws, {
+        type: 'CUSTOM_PAIRS_SAVED',
+        addedCount: res.addedCount,
+        totalCount: res.totalCount,
+      });
+      for (const activeCode of socketsByRoom.keys()) {
+        broadcastRoomViews(activeCode);
+      }
+      return;
+    }
+
     if (packet.type === 'LEAVE_ROOM') {
       const roomSockets = socketsByRoom.get(roomCode);
       if (roomSockets && roomSockets.get(playerId) === ws) {
@@ -359,6 +381,7 @@ wss.on('close', () => {
   clearInterval(cleanupInterval);
 });
 
+await communityWordStore.load();
 server.listen(PORT, () => {
   console.log(`Spy Guy full-stack server listening on port ${PORT}`);
 });

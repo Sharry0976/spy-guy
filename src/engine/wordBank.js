@@ -32,6 +32,13 @@ export const BUILTIN_WORD_PAIRS = Object.freeze([
   { id: 'food-8', category: 'Food', wordA: 'Noodles', wordB: 'Pasta' },
   { id: 'food-9', category: 'Food', wordA: 'Donut', wordB: 'Bagel' },
   { id: 'food-10', category: 'Food', wordA: 'Lemonade', wordB: 'Iced Tea' },
+  { id: 'food-11', category: 'Food', wordA: 'Espresso', wordB: 'Americano' },
+  { id: 'food-12', category: 'Food', wordA: 'Biryani', wordB: 'Pulao' },
+  { id: 'food-13', category: 'Food', wordA: 'Croissant', wordB: 'Puff Pastry' },
+  { id: 'food-14', category: 'Food', wordA: 'Lemon', wordB: 'Lime' },
+  { id: 'food-15', category: 'Food', wordA: 'Oatmeal', wordB: 'Granola' },
+  { id: 'food-16', category: 'Food', wordA: 'Brownie', wordB: 'Fudge' },
+  { id: 'food-17', category: 'Food', wordA: 'Mayonnaise', wordB: 'Aioli' },
 
   // Tech
   { id: 'tech-1', category: 'Tech', wordA: 'Laptop', wordB: 'Tablet' },
@@ -44,6 +51,13 @@ export const BUILTIN_WORD_PAIRS = Object.freeze([
   { id: 'tech-8', category: 'Tech', wordA: 'Smartwatch', wordB: 'Fitness Tracker' },
   { id: 'tech-9', category: 'Tech', wordA: 'Camera', wordB: 'Webcam' },
   { id: 'tech-10', category: 'Tech', wordA: 'USB Drive', wordB: 'SD Card' },
+  { id: 'tech-11', category: 'Tech', wordA: 'Screenshot', wordB: 'Screen Recording' },
+  { id: 'tech-12', category: 'Tech', wordA: 'Dark Mode', wordB: 'Night Shift' },
+  { id: 'tech-13', category: 'Tech', wordA: 'Router', wordB: 'Modem' },
+  { id: 'tech-14', category: 'Tech', wordA: 'Incognito', wordB: 'VPN' },
+  { id: 'tech-15', category: 'Tech', wordA: 'PDF', wordB: 'Word Doc' },
+  { id: 'tech-16', category: 'Tech', wordA: 'Notification', wordB: 'Alarm' },
+  { id: 'tech-17', category: 'Tech', wordA: 'Charger', wordB: 'Power Bank' },
 
   // Travel
   { id: 'travel-1', category: 'Travel', wordA: 'Uber', wordB: 'Taxi' },
@@ -56,6 +70,13 @@ export const BUILTIN_WORD_PAIRS = Object.freeze([
   { id: 'travel-8', category: 'Travel', wordA: 'Airplane', wordB: 'Helicopter' },
   { id: 'travel-9', category: 'Travel', wordA: 'Camping', wordB: 'Glamping' },
   { id: 'travel-10', category: 'Travel', wordA: 'Cruise', wordB: 'Ferry' },
+  { id: 'travel-11', category: 'Travel', wordA: 'Boarding Pass', wordB: 'Itinerary' },
+  { id: 'travel-12', category: 'Travel', wordA: 'Tunnel', wordB: 'Bridge' },
+  { id: 'travel-13', category: 'Travel', wordA: 'Motel', wordB: 'Hostel' },
+  { id: 'travel-14', category: 'Travel', wordA: 'Escalator', wordB: 'Elevator' },
+  { id: 'travel-15', category: 'Travel', wordA: 'Roundabout', wordB: 'Intersection' },
+  { id: 'travel-16', category: 'Travel', wordA: 'Lagoon', wordB: 'Bay' },
+  { id: 'travel-17', category: 'Travel', wordA: 'Customs', wordB: 'Immigration' },
 
   // Everyday
   { id: 'everyday-1', category: 'Everyday', wordA: 'Sunglasses', wordB: 'Goggles' },
@@ -68,6 +89,13 @@ export const BUILTIN_WORD_PAIRS = Object.freeze([
   { id: 'everyday-8', category: 'Everyday', wordA: 'Sneakers', wordB: 'Sandals' },
   { id: 'everyday-9', category: 'Everyday', wordA: 'Notebook', wordB: 'Diary' },
   { id: 'everyday-10', category: 'Everyday', wordA: 'Wallet', wordB: 'Purse' },
+  { id: 'everyday-11', category: 'Everyday', wordA: 'Hoodie', wordB: 'Sweater' },
+  { id: 'everyday-12', category: 'Everyday', wordA: 'Blanket', wordB: 'Duvet' },
+  { id: 'everyday-13', category: 'Everyday', wordA: 'Perfume', wordB: 'Deodorant' },
+  { id: 'everyday-14', category: 'Everyday', wordA: 'Towel', wordB: 'Bathrobe' },
+  { id: 'everyday-15', category: 'Everyday', wordA: 'Bookmark', wordB: 'Sticky Note' },
+  { id: 'everyday-16', category: 'Everyday', wordA: 'Keychain', wordB: 'Lanyard' },
+  { id: 'everyday-17', category: 'Everyday', wordA: 'Thermos', wordB: 'Water Bottle' },
 
   // Animals
   { id: 'animals-1', category: 'Animals', wordA: 'Dog', wordB: 'Wolf' },
@@ -80,6 +108,13 @@ export const BUILTIN_WORD_PAIRS = Object.freeze([
   { id: 'animals-8', category: 'Animals', wordA: 'Crocodile', wordB: 'Alligator' },
   { id: 'animals-9', category: 'Animals', wordA: 'Penguin', wordB: 'Seagull' },
   { id: 'animals-10', category: 'Animals', wordA: 'Bee', wordB: 'Wasp' },
+  { id: 'animals-11', category: 'Animals', wordA: 'Llama', wordB: 'Alpaca' },
+  { id: 'animals-12', category: 'Animals', wordA: 'Turtle', wordB: 'Tortoise' },
+  { id: 'animals-13', category: 'Animals', wordA: 'Seal', wordB: 'Sea Lion' },
+  { id: 'animals-14', category: 'Animals', wordA: 'Cheetah', wordB: 'Leopard' },
+  { id: 'animals-15', category: 'Animals', wordA: 'Crow', wordB: 'Raven' },
+  { id: 'animals-16', category: 'Animals', wordA: 'Rabbit', wordB: 'Hare' },
+  { id: 'animals-17', category: 'Animals', wordA: 'Shrimp', wordB: 'Prawn' },
 
   // Entertainment
   { id: 'ent-1', category: 'Entertainment', wordA: 'Movie', wordB: 'TV Show' },
@@ -92,6 +127,13 @@ export const BUILTIN_WORD_PAIRS = Object.freeze([
   { id: 'ent-8', category: 'Entertainment', wordA: 'Monopoly', wordB: 'UNO' },
   { id: 'ent-9', category: 'Entertainment', wordA: 'Cinema', wordB: 'Theater' },
   { id: 'ent-10', category: 'Entertainment', wordA: 'Painting', wordB: 'Sketch' },
+  { id: 'ent-11', category: 'Entertainment', wordA: 'Sequel', wordB: 'Spin-off' },
+  { id: 'ent-12', category: 'Entertainment', wordA: 'Trailer', wordB: 'Teaser' },
+  { id: 'ent-13', category: 'Entertainment', wordA: 'Spoiler', wordB: 'Plot Twist' },
+  { id: 'ent-14', category: 'Entertainment', wordA: 'Soundtrack', wordB: 'Score' },
+  { id: 'ent-15', category: 'Entertainment', wordA: 'Riddle', wordB: 'Brainteaser' },
+  { id: 'ent-16', category: 'Entertainment', wordA: 'Cameo', wordB: 'Easter Egg' },
+  { id: 'ent-17', category: 'Entertainment', wordA: 'Sitcom', wordB: 'Soap Opera' },
 ]);
 
 /**
@@ -119,20 +161,32 @@ export function validateWordPair(wordA, wordB) {
 
 /**
  * Returns all candidate pairs matching the requested category filter.
- * Supports: 'all', 'built-in', 'custom', or any category in WORD_CATEGORIES (case-insensitive).
+ * Supports: 'all', 'all-community', 'community', 'built-in', 'custom',
+ * or any category in WORD_CATEGORIES (case-insensitive).
  *
  * @param {string} category
- * @param {Array<object>} customPairs
+ * @param {Array<object>} [customPairs=[]]
+ * @param {Array<object>} [communityPairs=[]]
  * @returns {Array<object>}
  */
-export function getPairsForCategory(category = 'all', customPairs = []) {
+export function getPairsForCategory(
+  category = 'all',
+  customPairs = [],
+  communityPairs = []
+) {
   const normalized = String(category ?? 'all').trim().toLowerCase();
 
   if (normalized === 'custom') {
     return [...customPairs];
   }
+  if (normalized === 'community') {
+    return [...communityPairs];
+  }
   if (normalized === 'built-in') {
     return [...BUILTIN_WORD_PAIRS];
+  }
+  if (normalized === 'all-community') {
+    return [...BUILTIN_WORD_PAIRS, ...customPairs, ...communityPairs];
   }
   if (normalized === 'all' || !normalized) {
     return [...BUILTIN_WORD_PAIRS, ...customPairs];
@@ -154,6 +208,7 @@ export function getPairsForCategory(category = 'all', customPairs = []) {
  * @param {Function} [options.rng=Math.random]
  * @param {Array<string>} [options.activePlayerIds=[]] - Used when preferNonSubmitter is true
  * @param {boolean} [options.preferNonSubmitter=true] - Prefer custom pairs not authored by active players
+ * @param {Array<object>} [options.communityPairs=[]] - Server-saved community pairs
  * @returns {{ ok: boolean, pair?: object, nextUsedPairIds?: Array<string>, error?: string }}
  */
 export function pickWordPair(
@@ -166,15 +221,19 @@ export function pickWordPair(
     rng = Math.random,
     activePlayerIds = [],
     preferNonSubmitter = true,
+    communityPairs = [],
   } = options;
 
-  const pool = getPairsForCategory(category, customPairs);
+  const normalizedCat = String(category ?? 'all').trim().toLowerCase();
+  const pool = getPairsForCategory(category, customPairs, communityPairs);
   if (pool.length === 0) {
     return {
       ok: false,
       error:
-        String(category).toLowerCase() === 'custom'
+        normalizedCat === 'custom'
           ? 'No custom word pairs added yet. Add at least one pair or switch category.'
+          : normalizedCat === 'community'
+          ? 'No saved server custom pairs yet. Save custom words or switch category.'
           : `No word pairs found for category "${category}".`,
     };
   }

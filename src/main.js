@@ -116,6 +116,7 @@ function render() {
       onLeave: handleLeaveRoom,
       onNotify: (msg) => showToast(msg, false),
       onShowRules: () => showRulesModal(modalRoot),
+      onSaveCustomToServer: () => adapter.saveCustomPairsToServer(),
     });
     return;
   }
@@ -126,6 +127,7 @@ function render() {
     onDispatch: (action) => adapter.dispatch(action),
     onLeave: handleLeaveRoom,
     onShowRules: () => showRulesModal(modalRoot),
+    onSaveCustomToServer: () => adapter.saveCustomPairsToServer(),
   });
 
   if (
@@ -210,6 +212,14 @@ adapter.on('chat', (message) => {
 
 adapter.on('error', ({ message }) => {
   showToast(message, true);
+});
+
+adapter.on('custom-pairs-saved', ({ addedCount, totalCount }) => {
+  showToast(
+    addedCount > 0
+      ? `Saved ${addedCount} custom pair(s) to server bank (${totalCount} total)!`
+      : `All room custom pairs were already saved (${totalCount} in server bank).`
+  );
 });
 
 adapter.on('status', (info) => {

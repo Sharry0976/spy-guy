@@ -141,7 +141,7 @@ function renderClueHistoryHtml(clues, playersById) {
  */
 export function renderGameScreen(
   container,
-  { publicState, privateState, onDispatch, onLeave, onShowRules }
+  { publicState, privateState, onDispatch, onLeave, onShowRules, onSaveCustomToServer }
 ) {
   // [Step 5 — Spoken Clue Text Capture] Ensure speech-to-text NEVER stays active outside your CLUES turn
   const activeCluePlayerId =
@@ -582,7 +582,11 @@ export function renderGameScreen(
 
         ${
           isHost
-            ? `<button type="button" class="btn btn-primary btn-full" id="btn-play-again">Play Again (Return to Lobby)</button>`
+            ? `<button type="button" class="btn btn-primary btn-full" id="btn-play-again">Play Again (Return to Lobby)</button>${
+                publicState.customWordCount > 0 && typeof onSaveCustomToServer === 'function'
+                  ? `<button type="button" class="btn btn-secondary btn-full" id="btn-gameover-save-server" style="margin-top: 8px;">Save ${publicState.customWordCount} Custom Pair(s) to Server Bank</button>`
+                  : ''
+              }`
             : '<p class="muted small">Waiting for Host to return to Lobby...</p>'
         }
       </div>
@@ -776,6 +780,9 @@ export function renderGameScreen(
   if (publicState.phase === PHASES.GAME_OVER) {
     container.querySelector('#btn-play-again')?.addEventListener('click', () => {
       onDispatch({ type: 'PLAY_AGAIN' });
+    });
+    container.querySelector('#btn-gameover-save-server')?.addEventListener('click', () => {
+      onSaveCustomToServer?.();
     });
   }
 }

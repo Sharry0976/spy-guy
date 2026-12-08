@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   category: 'all',
   allowSelfVote: false,
   preferNonSubmitterCustomPairs: true,
+  saveCustomPairsOnEnd: false,
 });
 
 function ok(nextState) {
@@ -564,6 +565,9 @@ export function applyAction(state, actorId, action, options = {}) {
           payload.preferNonSubmitterCustomPairs
         );
       }
+      if (payload.saveCustomPairsOnEnd !== undefined) {
+        nextSettings.saveCustomPairsOnEnd = Boolean(payload.saveCustomPairsOnEnd);
+      }
 
       return ok({ ...state, settings: nextSettings });
     }
@@ -595,6 +599,7 @@ export function applyAction(state, actorId, action, options = {}) {
           rng,
           activePlayerIds,
           preferNonSubmitter: state.settings.preferNonSubmitterCustomPairs,
+          communityPairs: options.communityPairs || [],
         }
       );
       if (!pairResult.ok) {

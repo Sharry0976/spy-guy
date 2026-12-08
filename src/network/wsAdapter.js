@@ -201,6 +201,14 @@ export class WebSocketAdapter extends NetworkAdapter {
           return;
         }
 
+        if (packet.type === 'CUSTOM_PAIRS_SAVED') {
+          this.emit('custom-pairs-saved', {
+            addedCount: packet.addedCount,
+            totalCount: packet.totalCount,
+          });
+          return;
+        }
+
         if (packet.type === 'ACTION_ERROR') {
           this.emit('error', { message: packet.error });
         }
@@ -340,6 +348,14 @@ export class WebSocketAdapter extends NetworkAdapter {
       return;
     }
     this.socket.send(JSON.stringify({ type: 'CHAT', text }));
+  }
+
+  saveCustomPairsToServer() {
+    if (!this.socket || this.socket.readyState !== 1) {
+      this.emit('error', { message: 'Not connected to game server.' });
+      return;
+    }
+    this.socket.send(JSON.stringify({ type: 'SAVE_CUSTOM_PAIRS' }));
   }
 
   setVoiceJoined(joined) {
