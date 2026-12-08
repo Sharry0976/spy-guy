@@ -6,6 +6,7 @@
 import { createInitialState, applyAction } from '../src/engine/gameEngine.js';
 import { getViewForPlayer } from '../src/engine/projections.js';
 import { renderGameScreen } from '../src/ui/gameView.js';
+import { renderLobbyScreen } from '../src/ui/lobbyView.js';
 import { createChatPanel } from '../src/ui/chatPanel.js';
 import { showRulesModal, closeModal } from '../src/ui/modalView.js';
 
@@ -141,6 +142,99 @@ export function runAllUiTests() {
         gameContainer.textContent.includes('Spoken'),
       'Discussion Clue Log should display saved spoken clue text'
     );
+  });
+
+  test('LobbyView: Host can toggle Spies know they are Spies checkbox; disabled for non-Host', () => {
+    let lobbyState = createInitialState({
+      roomCode: 'LOBBY1',
+      hostPlayer: { id: 'p1', name: 'Alex' },
+    });
+    lobbyState = applyAction(lobbyState, 'p2', {
+      type: 'JOIN_PLAYER',
+      payload: { player: { id: 'p2', name: 'Bob' } },
+    }).nextState;
+
+    let dispatched = null;
+    renderLobbyScreen(gameContainer, {
+      ...getViewForPlayer(lobbyState, 'p1'),
+      onDispatch: (a) => (dispatched = a),
+    });
+    const hostChk = gameContainer.querySelector('#set-spy-knows-role');
+    assert(hostChk && !hostChk.checked && !hostChk.disabled, 'Host checkbox should be unchecked & enabled');
+    hostChk.checked = true;
+    hostChk.dispatchEvent(new Event('change'));
+    assert(
+      dispatched?.type === 'UPDATE_SETTINGS' && dispatched?.payload?.spyKnowsRole === true,
+      'Host toggling checkbox should dispatch UPDATE_SETTINGS'
+    );
+
+    renderLobbyScreen(gameContainer, {
+      ...getViewForPlayer(lobbyState, 'p2'),
+      onDispatch: () => {},
+    });
+    const guestChk = gameContainer.querySelector('#set-spy-knows-role');
+    assert(guestChk && guestChk.disabled, 'Non-host checkbox should be disabled');
+  });
+
+  test('GameView: Spy-aware mode reveals Spy role only to Spies on hold, keeping Civilians oblivious', () => {
+    let spyAwareState = createInitialState({
+      roomCode: 'SPY01',
+      hostPlayer: { id: 'p1', name: 'Alex' },
+      settings: { category: 'Food', spyCount: 1, mrWhiteEnabled: false, spyKnowsRole: true },
+    });
+    spyAwareState = applyAction(spyAwareState, 'p2', {
+      type: 'JOIN_PLAYER',
+      payload: { player: { id: 'p2', name: 'Bob' } },
+    }).nextState;
+    spyAwareState = applyAction(spyAwareState, 'p3', {
+      type: 'JOIN_PLAYER',
+      payload: { player: { id: 'p3', name: 'Cara' } },
+    }).nextState;
+    spyAwareState = applyAction(spyAwareState, 'p1', { type: 'START_GAME' }, { rng: () => 0 }).nextState;
+
+    const spyId = Object.keys(spyAwareState.secretAssignments.rolesByPlayerId).find(
+      (id) => spyAwareState.secretAssignments.rolesByPlayerId[id] === 'SPY'
+    );
+    const civId = Object.keys(spyAwareState.secretAssignments.rolesByPlayerId).find(
+      (id) => spyAwareState.secretAssignments.rolesByPlayerId[id] === 'CIVILIAN'
+    );
+
+    const spyView = getViewForPlayer(spyAwareState, spyId);
+    renderGameScreen(gameContainer, { ...spyView, onDispatch: () => {} });
+    const spyBtn = gameContainer.querySelector('#btn-deal-peek');
+    const spyLabel = gameContainer.querySelector('#deal-peek-label');
+    spyBtn.dispatchEvent(new PointerEvent('pointerdown'));
+    assert(
+      spyLabel.textContent === `You are a Spy — ${spyView.privateState.word}`,
+      'Spy should see Spy role + word on hold'
+    );
+    assert(spyBtn.classList.contains('is-spy-revealed'), 'Spy card should have .is-spy-revealed while held');
+    spyBtn.dispatchEvent(new PointerEvent('pointerup'));
+    assert(!spyBtn.classList.contains('is-spy-revealed'), '.is-spy-revealed should clear on release');
+
+    const civView = getViewForPlayer(spyAwareState, civId);
+    renderGameScreen(gameContainer, { ...civView, onDispatch: () => {} });
+    const civBtn = gameContainer.querySelector('#btn-deal-peek');
+    const civLabel = gameContainer.querySelector('#deal-peek-label');
+    civBtn.dispatchEvent(new PointerEvent('pointerdown'));
+    assert(civLabel.textContent === civView.privateState.word, 'Civilian should see only word');
+    assert(!civBtn.classList.contains('is-spy-revealed'), 'Civilian card must not get .is-spy-revealed');
+    civBtn.dispatchEvent(new PointerEvent('pointerup'));
+
+    // Also verify Quick Peek in CLUES phase for Spy
+    for (const pid of ['p1', 'p2', 'p3']) {
+      spyAwareState = applyAction(spyAwareState, pid, { type: 'PLAYER_READY' }).nextState;
+    }
+    const clueSpyView = getViewForPlayer(spyAwareState, spyId);
+    renderGameScreen(gameContainer, { ...clueSpyView, onDispatch: () => {} });
+    const quickBtn = gameContainer.querySelector('#btn-quick-peek');
+    const quickLabel = gameContainer.querySelector('#quick-peek-label');
+    quickBtn.dispatchEvent(new PointerEvent('pointerdown'));
+    assert(
+      quickLabel.textContent === `You are a Spy — ${clueSpyView.privateState.word}`,
+      'Quick peek should show Spy role + word in CLUES phase'
+    );
+    quickBtn.dispatchEvent(new PointerEvent('pointerup'));
   });
 
   return results;

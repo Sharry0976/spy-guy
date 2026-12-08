@@ -26,7 +26,7 @@ export function showRulesModal(modalRoot) {
       </div>
       <ul class="rules-list">
         <li><strong>Civilians</strong> all share the same secret word (e.g., <em>Coffee</em>).</li>
-        <li><strong>Spies</strong> get a closely related word (e.g., <em>Tea</em>) — nobody knows their role at the start!</li>
+        <li><strong>Spies</strong> get a closely related word (e.g., <em>Tea</em>) — nobody knows their role at the start (unless the Host enables <em>Spies know they are Spies</em> in the lobby).</li>
         <li><strong>Mr. White (optional)</strong> gets <em>no word</em> and must bluff from everyone else's clues.</li>
         <li><strong>Clues &amp; Discussion:</strong> Alive players give 1 subtle clue per round (by text or voice), then discuss and cast 1 secret ballot.</li>
         <li><strong>Ties:</strong> Tied players face a revote. A second tie skips elimination for that round.</li>

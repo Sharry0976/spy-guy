@@ -54,22 +54,30 @@ function formatPhaseBadge(phase) {
   return labels[phase] || phase;
 }
 
-function bindHoldToReveal(buttonEl, labelEl, { isSpectator, isMrWhite, word, defaultPrompt }) {
+function bindHoldToReveal(
+  buttonEl,
+  labelEl,
+  { isSpectator, isMrWhite, isSpy, spyKnowsRole, word, defaultPrompt }
+) {
   if (!buttonEl || !labelEl) return;
 
+  const showSpyRole = Boolean(spyKnowsRole && isSpy);
   const secretText = isSpectator
     ? 'Spectating this round'
     : isMrWhite
     ? 'You are Mr. White — Bluff!'
+    : showSpyRole
+    ? `You are a Spy — ${word || '—'}`
     : word || '—';
 
   const reveal = (e) => {
     e.preventDefault();
     buttonEl.classList.add('is-revealed');
+    if (showSpyRole) buttonEl.classList.add('is-spy-revealed');
     labelEl.textContent = secretText;
   };
   const hide = () => {
-    buttonEl.classList.remove('is-revealed');
+    buttonEl.classList.remove('is-revealed', 'is-spy-revealed');
     labelEl.textContent = defaultPrompt;
   };
 
@@ -162,6 +170,7 @@ export function renderGameScreen(
         <span class="badge">Round ${publicState.round}</span>
         <span class="badge">${escapeHtml(formatPhaseBadge(publicState.phase))}</span>
         <span class="badge">${alivePlayers.length} Alive</span>
+        ${publicState.settings.spyKnowsRole ? '<span class="badge badge-warn">Spy Knows Role</span>' : ''}
         ${isSpectator ? '<span class="badge badge-warn">Spectating</span>' : ''}
       </div>
       <div class="game-top-actions">
@@ -599,6 +608,8 @@ export function renderGameScreen(
       {
         isSpectator,
         isMrWhite: privateState.isMrWhite,
+        isSpy: privateState.isSpy,
+        spyKnowsRole: Boolean(publicState.settings.spyKnowsRole),
         word: privateState.word,
         defaultPrompt: 'Hold to Peek Word',
       }
@@ -622,6 +633,8 @@ export function renderGameScreen(
       {
         isSpectator,
         isMrWhite: privateState.isMrWhite,
+        isSpy: privateState.isSpy,
+        spyKnowsRole: Boolean(publicState.settings.spyKnowsRole),
         word: privateState.word,
         defaultPrompt: 'Press & Hold to Reveal',
       }

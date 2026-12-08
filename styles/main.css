@@ -481,6 +481,11 @@ select:focus {
   transform: scale(0.99);
 }
 
+.secret-reveal-card.is-revealed.is-spy-revealed {
+  border-color: #f59e0b;
+  background: linear-gradient(135deg, #422006 0%, #1f172a 100%);
+}
+
 .secret-reveal-eyebrow {
   font-size: 0.75rem;
   letter-spacing: 0.14em;
@@ -499,6 +504,11 @@ select:focus {
 .hold-peek-btn.is-revealed {
   background: #22c55e;
   color: #052e16;
+}
+
+.hold-peek-btn.is-revealed.is-spy-revealed {
+  background: #f59e0b;
+  color: #1c1917;
 }
 
 .deal-footer {

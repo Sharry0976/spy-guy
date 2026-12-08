@@ -319,6 +319,13 @@ export function renderLobbyScreen(
             </label>
 
             <label class="checkbox-row">
+              <input type="checkbox" id="set-spy-knows-role" ${settings.spyKnowsRole ? 'checked' : ''} ${
+                isHost ? '' : 'disabled'
+              } />
+              <span>Spies know they are Spies <span class="muted small">(Spies get word + role)</span></span>
+            </label>
+
+            <label class="checkbox-row">
               <input type="checkbox" id="set-self-vote" ${settings.allowSelfVote ? 'checked' : ''} ${
                 isHost ? '' : 'disabled'
               } />
@@ -441,6 +448,9 @@ export function renderLobbyScreen(
     });
     container.querySelector('#set-mr-white').addEventListener('change', (e) => {
       syncSetting({ mrWhiteEnabled: e.target.checked });
+    });
+    container.querySelector('#set-spy-knows-role').addEventListener('change', (e) => {
+      syncSetting({ spyKnowsRole: e.target.checked });
     });
     container.querySelector('#set-self-vote').addEventListener('change', (e) => {
       syncSetting({ allowSelfVote: e.target.checked });

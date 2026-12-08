@@ -28,6 +28,7 @@ import { pickWordPair, validateWordPair } from './wordBank.js';
 export const DEFAULT_SETTINGS = Object.freeze({
   spyCount: 1,
   mrWhiteEnabled: false,
+  spyKnowsRole: false,
   clueMode: CLUE_MODES.BOTH,
   category: 'all',
   allowSelfVote: false,
@@ -542,6 +543,9 @@ export function applyAction(state, actorId, action, options = {}) {
       }
       if (payload.mrWhiteEnabled !== undefined) {
         nextSettings.mrWhiteEnabled = Boolean(payload.mrWhiteEnabled);
+      }
+      if (payload.spyKnowsRole !== undefined) {
+        nextSettings.spyKnowsRole = Boolean(payload.spyKnowsRole);
       }
       if (payload.clueMode !== undefined) {
         if (!Object.values(CLUE_MODES).includes(payload.clueMode)) {

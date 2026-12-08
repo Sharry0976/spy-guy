@@ -449,6 +449,62 @@ export function runAllEngineTests() {
     assert(!rejectedLate.ok, 'Spoken clue capture cannot execute during DISCUSSION_VOTE');
   });
 
+  test('SpyKnowsRole: defaults to false, keeps Spy role hidden when off, reveals only to Spies when on', () => {
+    let state = createLobbyWithPlayers(['Alice', 'Bob', 'Cara', 'Dan'], {
+      category: 'Food',
+      spyCount: 1,
+    });
+    assertEqual(state.settings.spyKnowsRole, false, 'spyKnowsRole should default to false');
+
+    // Non-host cannot toggle setting
+    const nonHostToggle = applyAction(state, 'p2', {
+      type: 'UPDATE_SETTINGS',
+      payload: { spyKnowsRole: true },
+    });
+    assert(!nonHostToggle.ok, 'Non-host must not update spyKnowsRole');
+
+    // Classic mode (spyKnowsRole: false): projection never reveals isSpy
+    let classic = applyAction(state, 'p1', { type: 'START_GAME' }, { rng: () => 0 }).nextState;
+    const classicSpyId = Object.keys(classic.secretAssignments.rolesByPlayerId).find(
+      (id) => classic.secretAssignments.rolesByPlayerId[id] === ROLES.SPY
+    );
+    const classicSpyView = getViewForPlayer(classic, classicSpyId);
+    assertEqual(classicSpyView.privateState.isSpy, false, 'Classic mode must not leak isSpy');
+    assertEqual(classicSpyView.privateState.word, classic.secretAssignments.spyWord);
+
+    // Host enables spyKnowsRole in LOBBY
+    const enabledRes = applyAction(state, 'p1', {
+      type: 'UPDATE_SETTINGS',
+      payload: { spyKnowsRole: true },
+    });
+    assert(enabledRes.ok, enabledRes.error);
+    state = enabledRes.nextState;
+    assertEqual(state.settings.spyKnowsRole, true);
+
+    const started = applyAction(state, 'p1', { type: 'START_GAME' }, { rng: () => 0 }).nextState;
+    // Cannot change setting mid-game
+    const midGameToggle = applyAction(started, 'p1', {
+      type: 'UPDATE_SETTINGS',
+      payload: { spyKnowsRole: false },
+    });
+    assert(!midGameToggle.ok, 'Cannot change spyKnowsRole after game starts');
+
+    const spyId = Object.keys(started.secretAssignments.rolesByPlayerId).find(
+      (id) => started.secretAssignments.rolesByPlayerId[id] === ROLES.SPY
+    );
+    const civId = Object.keys(started.secretAssignments.rolesByPlayerId).find(
+      (id) => started.secretAssignments.rolesByPlayerId[id] === ROLES.CIVILIAN
+    );
+
+    const spyView = getViewForPlayer(started, spyId);
+    const civView = getViewForPlayer(started, civId);
+    assertEqual(spyView.privateState.isSpy, true, 'Spy should see isSpy: true when enabled');
+    assertEqual(spyView.privateState.word, started.secretAssignments.spyWord);
+    assertEqual(civView.privateState.isSpy, false, 'Civilian should have isSpy: false');
+    assertEqual(civView.privateState.word, started.secretAssignments.civilianWord);
+    assertEqual(spyView.privateState.revealedRoles, null, 'Other roles remain hidden until GAME_OVER');
+  });
+
   const results = [];
   for (const t of tests) {
     try {

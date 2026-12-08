@@ -267,7 +267,9 @@ export async function runAllVoiceTests() {
       }
     };
 
-    pc.ontrack({ streams: [createFakeStream()] });
+    const remoteStream =
+      typeof MediaStream === 'function' ? new MediaStream() : createFakeStream();
+    pc.ontrack({ streams: [remoteStream] });
     await new Promise((r) => setTimeout(r, 20));
     assert(vc.getState().audioPlaybackBlocked === true, 'Should mark audioPlaybackBlocked when play rejects');
     const unlockBtn = slot.querySelector('#btn-voice-unlock-audio');

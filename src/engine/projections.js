@@ -60,6 +60,7 @@ export function getViewForPlayer(state, playerId) {
   const privateState = {
     playerId,
     isMrWhite: isInActiveRound && myRole === ROLES.MR_WHITE,
+    isSpy: Boolean(state.settings?.spyKnowsRole) && isInActiveRound && myRole === ROLES.SPY,
     word: isInActiveRound ? secrets.wordsByPlayerId[playerId] ?? null : null,
     myVoteTargetId: state.votesByVoterId?.[playerId] ?? null,
     myCustomPairs: (state.customPairs || [])
